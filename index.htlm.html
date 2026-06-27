@@ -1,0 +1,563 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+  <title>LastCheck Revalida — Instagram Assistant</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.25.6/babel.min.js"></script>
+  <style>
+    *{margin:0;padding:0;box-sizing:border-box}
+    body{background:#070707;color:#F5F5F5;font-family:-apple-system,'Inter',sans-serif}
+    @keyframes spin{to{transform:rotate(360deg)}}
+    ::-webkit-scrollbar{width:4px;height:4px}
+    ::-webkit-scrollbar-track{background:#111}
+    ::-webkit-scrollbar-thumb{background:#333;border-radius:2px}
+  </style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const{useState,useEffect}=React;
+const MODEL="claude-sonnet-4-6";
+const G={bg:"#070707",card:"#111",card2:"#181818",gold:"#C8900A",goldBright:"#F0B429",goldDim:"#6B4C06",goldGlow:"rgba(200,144,10,0.15)",text:"#F5F5F5",sub:"#777",border:"#1E1E1E",green:"#16a34a",red:"#dc2626"};
+
+const DB=`[BANCO FIXO DO NICHO REVALIDA]
+CURSOS: Medcel, Estratégia Médica, COPEN, MedSolutions, Revalida Hard Way, Gran Cursos, Sanar Medicina
+PÚBLICO: Médicos formados fora do Brasil (Bolívia, Argentina, Cuba, Portugal, Paraguai), 25-40 anos, preparando 2ª fase Revalida INEP (prova prática/OSCE por estações)
+DORES: Não saber checklist exato INEP | Sem parceiro para treinar estações | Ansiedade com performance | Não conhecer ritmo/fluxo das estações | Só teoria não é suficiente
+LASTCHECK: @lastcheckrevalida — treino AO VIVO em dupla (médico+ator profissional) | Formato idêntico INEP | Checklists validados INEP | Feedback imediato | lastcheckrevalida.com
+HASHTAGS: #revalida #revalida2fase #revalidainep #medicinainep #2faserevalida #estacaorevalida #checklistrevalida #habilidadesclinicas #medicinabolivia #medicinafora #osce #revalidainep2025 #revalidainep2026
+COMUNIDADES: Telegram "Revalida INEP 2ª Fase" | WhatsApp grupos candidatos | Facebook grupos Revalida INEP
+CONTEÚDO VIRAL: "Erro que elimina na estação de X" | "Checklist INEP estação X" | "O que avaliador quer ver" | Bastidores treino ao vivo | Depoimentos aprovados`;
+
+// ── Storage (localStorage para versão standalone) ──
+const stor={
+  get:async(k)=>{try{const v=localStorage.getItem(k);return v?{value:v}:null}catch{return null}},
+  set:async(k,v)=>{try{localStorage.setItem(k,typeof v==="string"?v:JSON.stringify(v));return true}catch{return false}}
+};
+const getKey=()=>localStorage.getItem("lc-key")||"";
+const saveKey=(k)=>localStorage.setItem("lc-key",k);
+
+// ── API caller com web search ──
+const callAI=async(prompt,useSearch=true)=>{
+  const key=getKey();
+  if(!key)throw new Error("no-key");
+  let msgs=[{role:"user",content:prompt}];
+  const tools=useSearch?[{type:"web_search_20250305",name:"web_search"}]:[];
+  for(let i=0;i<10;i++){
+    const body={model:MODEL,max_tokens:2000,messages:msgs};
+    if(tools.length)body.tools=tools;
+    const r=await fetch("https://api.anthropic.com/v1/messages",{
+      method:"POST",
+      headers:{"Content-Type":"application/json","x-api-key":key,"anthropic-version":"2023-06-01","anthropic-dangerous-direct-browser-access":"true"},
+      body:JSON.stringify(body)
+    });
+    const d=await r.json();
+    if(d.error)throw new Error(d.error.message);
+    const txt=(d.content||[]).filter(b=>b.type==="text").map(b=>b.text).join("");
+    if(d.stop_reason!=="tool_use")return txt;
+    msgs=[...msgs,{role:"assistant",content:d.content},{role:"user",content:(d.content||[]).filter(b=>b.type==="tool_use").map(b=>({type:"tool_result",tool_use_id:b.id,content:"done"}))}];
+  }
+  return "";
+};
+const parseJ=t=>{const m=t.match(/\{[\s\S]*\}/);return JSON.parse(m?m[0]:t.replace(/```json|```/g,"").trim())};
+
+const TAREFAS={
+  0:[{i:"📹",t:"Grave Reel de dica rápida 2ª fase"},{i:"🗓️",t:"Planeje conteúdo da semana"},{i:"💬",t:"Compartilhe checklist nos grupos Revalida"}],
+  1:[{i:"🎬",t:"Poste Reel — erro comum na 2ª fase"},{i:"📊",t:"Stories: enquete 1ª fase vs 2ª fase"},{i:"💬",t:"Comente em 10 posts #revalida"}],
+  2:[{i:"📱",t:"Stories: 3 dicas clínicas rápidas"},{i:"🤝",t:"Entre em 2 grupos WhatsApp/Telegram"},{i:"💬",t:"Responda 100% dos comentários"}],
+  3:[{i:"🃏",t:"Poste Carrossel: checklist de uma estação"},{i:"❓",t:"Stories: enquete sobre dificuldade"},{i:"📩",t:"Envie 5 DMs estratégicas"}],
+  4:[{i:"📹",t:"Reel: bastidores da plataforma ao vivo"},{i:"🔍",t:"Monitore #revalida e comente em 15 posts"},{i:"📲",t:"Compartilhe conteúdo nos grupos"}],
+  5:[{i:"⭐",t:"Stories: depoimento de usuário"},{i:"🎬",t:"Grave Reel para amanhã"},{i:"💬",t:"Engaje em 5 comunidades"}],
+  6:[{i:"🎬",t:"Poste Reel de dica rápida"},{i:"🔗",t:"Stories: CTA lastcheckrevalida.com"},{i:"✅",t:"Responda DMs e comentários pendentes"}],
+};
+const DIAS=["Dom","Seg","Ter","Qua","Qui","Sex","Sáb"];
+
+// ── Componentes UI ──
+const Badge=({children,color=G.goldDim,tc=G.goldBright})=><span style={{background:color,color:tc,fontSize:10,fontWeight:700,padding:"3px 10px",borderRadius:20,letterSpacing:.5}}>{children}</span>;
+const Card=({children,glow,style={}})=><div style={{background:G.card,borderRadius:16,padding:18,border:`1px solid ${glow?G.gold:G.border}`,boxShadow:glow?`0 0 20px ${G.goldGlow}`:"none",marginBottom:12,...style}}>{children}</div>;
+const Lbl=({children})=><div style={{color:G.gold,fontSize:11,fontWeight:800,letterSpacing:1.2,marginBottom:10}}>{children}</div>;
+const Btn=({children,onClick,disabled,v="gold",style={}})=>{
+  const s={gold:{background:disabled?G.border:`linear-gradient(135deg,${G.gold},${G.goldBright})`,color:disabled?G.sub:"#000"},green:{background:G.green,color:"#fff"}};
+  return <button onClick={onClick} disabled={disabled} style={{width:"100%",padding:"15px 20px",borderRadius:14,border:"none",fontWeight:800,fontSize:15,cursor:disabled?"not-allowed":"pointer",fontFamily:"inherit",opacity:disabled?.6:1,...s[v],...style}}>{children}</button>;
+};
+const CopyBtn=({text})=>{
+  const[c,setC]=useState(false);
+  return <button onClick={()=>{navigator.clipboard?.writeText(text);setC(true);setTimeout(()=>setC(false),2000)}} style={{background:"transparent",border:`1px solid ${G.border}`,color:c?G.green:G.sub,borderRadius:8,padding:"4px 10px",fontSize:11,cursor:"pointer",fontFamily:"inherit"}}>{c?"✓ Copiado":"📋 Copiar"}</button>;
+};
+const Spin=()=><span style={{display:"inline-block",animation:"spin 1s linear infinite"}}>⚡</span>;
+const ErrBox=()=><div style={{background:"#1a0000",borderRadius:12,padding:16,color:G.red,fontSize:14,textAlign:"center",marginTop:16}}>Erro ao gerar. Verifique sua API key e conexão.</div>;
+
+// ── Tela de configuração da API Key ──
+function ApiSetup({onDone}){
+  const[k,setK]=useState("");const[err,setErr]=useState("");
+  const save=()=>{if(!k.trim()){setErr("Insira a chave");return}saveKey(k.trim());onDone();};
+  return(
+    <div style={{minHeight:"100vh",display:"flex",alignItems:"center",justifyContent:"center",padding:24,background:G.bg}}>
+      <div style={{maxWidth:420,width:"100%"}}>
+        <div style={{textAlign:"center",marginBottom:32}}>
+          <div style={{width:64,height:64,borderRadius:16,background:`linear-gradient(135deg,${G.gold},${G.goldBright})`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:32,fontWeight:900,color:"#000",margin:"0 auto 16px"}}>✓</div>
+          <div style={{color:G.goldBright,fontSize:22,fontWeight:900,letterSpacing:1,marginBottom:8}}>LASTCHECK REVALIDA</div>
+          <div style={{color:G.sub,fontSize:14}}>Configure sua chave de API para ativar a IA</div>
+        </div>
+        <div style={{background:G.card,borderRadius:16,padding:24,border:`1px solid ${G.border}`}}>
+          <Lbl>🔑 ANTHROPIC API KEY</Lbl>
+          <input type="password" value={k} onChange={e=>{setK(e.target.value);setErr("");}} placeholder="sk-ant-api03-..."
+            style={{width:"100%",background:G.card2,border:`1px solid ${err?G.red:G.border}`,borderRadius:12,color:G.text,padding:"14px 16px",fontSize:14,outline:"none",fontFamily:"inherit",marginBottom:err?4:16,boxSizing:"border-box"}}/>
+          {err&&<div style={{color:G.red,fontSize:12,marginBottom:16}}>{err}</div>}
+          <div style={{color:G.sub,fontSize:12,marginBottom:20,lineHeight:1.7}}>
+            Obtenha em <a href="https://console.anthropic.com" target="_blank" rel="noreferrer" style={{color:G.goldBright}}>console.anthropic.com</a><br/>
+            A chave fica salva apenas no seu navegador.
+          </div>
+          <Btn onClick={save}>Ativar Aplicativo</Btn>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── PAINEL ──
+function Painel({posts,seguidores}){
+  const hoje=new Date().getDay(),tarefas=TAREFAS[hoje];
+  const[feitos,setFeitos]=useState([]);const[seg,setSeg]=useState(seguidores);
+  return(
+    <div>
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:8,marginBottom:16}}>
+        {[{l:"Seguidores",v:seg,e:"👥"},{l:"Posts criados",v:posts.length,e:"📝"},{l:"Tarefas hoje",v:`${feitos.length}/${tarefas.length}`,e:"✅"}].map((s,i)=>(
+          <div key={i} style={{background:G.card,borderRadius:14,padding:"14px 10px",textAlign:"center",border:`1px solid ${G.border}`}}>
+            <div style={{fontSize:22,marginBottom:4}}>{s.e}</div>
+            <div style={{color:G.goldBright,fontWeight:800,fontSize:18}}>{s.v}</div>
+            <div style={{color:G.sub,fontSize:10,marginTop:2}}>{s.l}</div>
+          </div>
+        ))}
+      </div>
+      <Card>
+        <Lbl>📈 ATUALIZAR SEGUIDORES</Lbl>
+        <div style={{display:"flex",gap:8}}>
+          <input type="number" value={seg} onChange={e=>setSeg(Number(e.target.value))} style={{flex:1,background:G.card2,border:`1px solid ${G.border}`,borderRadius:10,color:G.text,padding:"10px 14px",fontSize:16,outline:"none",fontFamily:"inherit"}}/>
+          <button style={{background:G.gold,color:"#000",border:"none",borderRadius:10,padding:"10px 16px",fontWeight:700,cursor:"pointer",fontFamily:"inherit"}}>Salvar</button>
+        </div>
+      </Card>
+      <Card glow>
+        <Lbl>🎯 MISSÃO DE HOJE — {DIAS[hoje].toUpperCase()}</Lbl>
+        {tarefas.map((t,i)=>(
+          <div key={i} onClick={()=>setFeitos(p=>p.includes(i)?p.filter(x=>x!==i):[...p,i])}
+            style={{display:"flex",alignItems:"center",gap:12,padding:"12px 14px",background:feitos.includes(i)?`${G.goldDim}40`:G.card2,borderRadius:12,marginBottom:8,cursor:"pointer",border:`1px solid ${feitos.includes(i)?G.gold:G.border}`,transition:"all 0.2s"}}>
+            <div style={{width:26,height:26,borderRadius:8,flexShrink:0,background:feitos.includes(i)?G.gold:"transparent",border:`2px solid ${feitos.includes(i)?G.gold:G.goldDim}`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:14}}>
+              {feitos.includes(i)?"✓":""}
+            </div>
+            <span style={{fontSize:20}}>{t.i}</span>
+            <span style={{color:feitos.includes(i)?G.sub:G.text,fontSize:13,lineHeight:1.4,textDecoration:feitos.includes(i)?"line-through":"none"}}>{t.t}</span>
+          </div>
+        ))}
+      </Card>
+      {posts.length>0?(
+        <div>
+          <Lbl>📋 FILA DE CONTEÚDO</Lbl>
+          {posts.slice(0,3).map(p=>(
+            <Card key={p.id}>
+              <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:8}}>
+                <Badge>{p.tipo}</Badge>
+                <span style={{color:G.sub,fontSize:11}}>{new Date(p.data).toLocaleDateString("pt-BR")}</span>
+              </div>
+              <div style={{color:G.goldBright,fontSize:15,fontWeight:700,marginBottom:4}}>{p.tema}</div>
+              <div style={{color:G.sub,fontSize:12,lineHeight:1.5}}>{p.hook}</div>
+            </Card>
+          ))}
+        </div>
+      ):(
+        <Card style={{textAlign:"center",padding:28}}>
+          <div style={{fontSize:40,marginBottom:12}}>✍️</div>
+          <div style={{color:G.sub,fontSize:14,lineHeight:1.6}}>Nenhum conteúdo ainda.<br/>Vá para <strong style={{color:G.goldBright}}>Criar</strong> e gere seu primeiro post!</div>
+        </Card>
+      )}
+      <div style={{background:`${G.goldDim}30`,borderRadius:14,padding:16,border:`1px solid ${G.goldDim}`}}>
+        <Lbl>💡 DICA DO DIA</Lbl>
+        <div style={{color:G.text,fontSize:13,lineHeight:1.7}}>Comentários estratégicos têm <strong style={{color:G.goldBright}}>3x mais retorno</strong> que curtidas. Comente com autoridade em 10 posts com <span style={{color:G.goldBright}}>#revalida</span>.</div>
+      </div>
+    </div>
+  );
+}
+
+// ── CRIAR ──
+function Criar({posts,setPosts}){
+  const[tipo,setTipo]=useState("Reel");const[tema,setTema]=useState("");const[loading,setLoading]=useState(false);
+  const[result,setResult]=useState(null);const[saved,setSaved]=useState(false);const[sub,setSub]=useState("legenda");
+
+  const gerar=async()=>{
+    if(!tema.trim())return;
+    setLoading(true);setResult(null);setSaved(false);setSub("legenda");
+    try{
+      const txt=await callAI(`Você é especialista em marketing para médicos brasileiros no Revalida INEP e criação de conteúdo viral para Instagram.
+${DB}
+Conta: @lastcheckrevalida | Site: lastcheckrevalida.com | Tipo: ${tipo} | Tema: ${tema}
+ETAPA 1: Pesquise o que está viralizando agora no Instagram no nicho medicina/Revalida sobre este tema.
+ETAPA 2: Crie conteúdo completo + roteiro baseado nas tendências encontradas.
+Responda SOMENTE JSON sem markdown:
+{"tendencias_usadas":["tendência 1","tendência 2"],"hook":"gancho escrito max 12 palavras para parar scroll","caption":"legenda completa com emojis, quebras de linha, CTA — max 180 palavras","hashtags":["15 hashtags sem #"],"slides":${tipo==="Carrossel"?'["capa impactante","slide 1","slide 2","slide 3","slide 4","CTA final"]':'[]'},"roteiro":{"hook_falado":"EXATAMENTE o que dizer nos primeiros 3 segundos — para scroll","entrada":"como entrar no frame, postura, câmera, o que mostrar primeiro","desenvolvimento":[{"tempo":"0-10s","fala":"o que dizer","acao":"o que fazer ou mostrar"},{"tempo":"10-25s","fala":"o que dizer","acao":"o que fazer"},{"tempo":"25-40s","fala":"o que dizer","acao":"o que fazer"},{"tempo":"40-55s","fala":"o que dizer","acao":"o que fazer"}],"cta_falado":"o que dizer no final para converter — mencionar lastcheckrevalida.com","comportamento":["dica de câmera 1","dica 2","dica 3","dica 4"]}}`,true);
+      setResult(parseJ(txt));
+    }catch(e){setResult({error:true});}
+    setLoading(false);
+  };
+
+  const salvar=async()=>{
+    if(!result||result.error)return;
+    const novo={id:Date.now(),tipo,tema,hook:result.hook,caption:result.caption,data:new Date().toISOString()};
+    const lista=[novo,...posts];setPosts(lista);
+    try{await stor.set("lc-posts",JSON.stringify(lista));}catch{}
+    setSaved(true);
+  };
+
+  return(
+    <div>
+      <div style={{display:"flex",gap:8,marginBottom:16}}>
+        {[{id:"Reel",icon:"🎬"},{id:"Story",icon:"📱"},{id:"Carrossel",icon:"🃏"}].map(t=>(
+          <button key={t.id} onClick={()=>{setTipo(t.id);setResult(null);setSaved(false);}} style={{flex:1,padding:"12px 4px",borderRadius:12,background:tipo===t.id?G.gold:G.card,color:tipo===t.id?"#000":G.sub,border:`1px solid ${tipo===t.id?G.gold:G.border}`,fontWeight:700,fontSize:13,cursor:"pointer",fontFamily:"inherit"}}>
+            <div style={{fontSize:22,marginBottom:4}}>{t.icon}</div>{t.id}
+          </button>
+        ))}
+      </div>
+      <Card>
+        <Lbl>TEMA DO CONTEÚDO</Lbl>
+        <textarea value={tema} onChange={e=>setTema(e.target.value)} placeholder="Ex: erro mais comum na anamnese da 2ª fase do Revalida"
+          style={{width:"100%",minHeight:80,background:G.card2,border:`1px solid ${G.border}`,borderRadius:12,color:G.text,padding:14,fontSize:14,resize:"vertical",outline:"none",boxSizing:"border-box",fontFamily:"inherit",lineHeight:1.6}}/>
+      </Card>
+      <div style={{marginBottom:20}}>
+        <Btn onClick={gerar} disabled={loading||!tema.trim()}>
+          {loading?<><Spin/> Pesquisando tendências e gerando roteiro...</>:"🚀 Gerar Conteúdo + Roteiro com IA"}
+        </Btn>
+      </div>
+      {result&&!result.error&&(
+        <div>
+          {result.tendencias_usadas?.length>0&&(
+            <div style={{background:`${G.goldDim}20`,borderRadius:12,padding:12,marginBottom:12,border:`1px solid ${G.goldDim}`}}>
+              <div style={{color:G.goldBright,fontSize:11,fontWeight:700,marginBottom:8}}>🔥 TENDÊNCIAS INCORPORADAS</div>
+              {result.tendencias_usadas.map((t,i)=><div key={i} style={{color:G.sub,fontSize:12,marginBottom:4}}>• {t}</div>)}
+            </div>
+          )}
+          <div style={{display:"flex",gap:6,marginBottom:16}}>
+            {[{id:"legenda",label:"📝 Legenda"},{id:"roteiro",label:"🎬 Roteiro"}].map(t=>(
+              <button key={t.id} onClick={()=>setSub(t.id)} style={{flex:1,padding:"10px 4px",borderRadius:12,background:sub===t.id?G.gold:G.card,color:sub===t.id?"#000":G.sub,border:`1px solid ${sub===t.id?G.gold:G.border}`,fontWeight:700,fontSize:13,cursor:"pointer",fontFamily:"inherit"}}>{t.label}</button>
+            ))}
+          </div>
+          {sub==="legenda"&&(
+            <div>
+              <Card glow>
+                <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:10}}>
+                  <Lbl>🎣 HOOK</Lbl><CopyBtn text={result.hook}/>
+                </div>
+                <div style={{color:G.goldBright,fontSize:20,fontWeight:900,lineHeight:1.4}}>{result.hook}</div>
+              </Card>
+              <Card>
+                <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:10}}>
+                  <Lbl>📝 LEGENDA</Lbl><CopyBtn text={result.caption}/>
+                </div>
+                <div style={{color:G.text,fontSize:13,lineHeight:1.85,whiteSpace:"pre-line"}}>{result.caption}</div>
+              </Card>
+              <Card>
+                <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:10}}>
+                  <Lbl>🏷️ HASHTAGS</Lbl><CopyBtn text={result.hashtags?.map(h=>`#${h}`).join(" ")}/>
+                </div>
+                <div style={{display:"flex",flexWrap:"wrap",gap:6}}>
+                  {result.hashtags?.map((h,i)=><span key={i} style={{background:G.card2,color:G.goldBright,fontSize:12,padding:"5px 12px",borderRadius:20,border:`1px solid ${G.goldDim}`}}>#{h}</span>)}
+                </div>
+              </Card>
+              {result.slides?.length>0&&(
+                <Card>
+                  <Lbl>🃏 SLIDES</Lbl>
+                  {result.slides.map((s,i)=>(
+                    <div key={i} style={{background:G.card2,borderRadius:10,padding:14,marginBottom:8,borderLeft:`3px solid ${G.gold}`}}>
+                      <div style={{color:G.goldDim,fontSize:10,fontWeight:700,marginBottom:6}}>SLIDE {i+1}</div>
+                      <div style={{color:G.text,fontSize:13,lineHeight:1.6}}>{s}</div>
+                    </div>
+                  ))}
+                </Card>
+              )}
+            </div>
+          )}
+          {sub==="roteiro"&&result.roteiro&&(
+            <div>
+              <Card glow>
+                <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:10}}>
+                  <Lbl>⚡ HOOK FALADO — PRIMEIROS 3s</Lbl><CopyBtn text={result.roteiro.hook_falado}/>
+                </div>
+                <div style={{background:`${G.goldDim}40`,borderRadius:12,padding:16,border:`1px solid ${G.gold}`,marginBottom:10}}>
+                  <div style={{color:G.goldBright,fontSize:18,fontWeight:800,lineHeight:1.4}}>"{result.roteiro.hook_falado}"</div>
+                </div>
+                <div style={{color:G.sub,fontSize:11}}>⚠️ Diga com energia máxima. Olho na câmera. Sem intro.</div>
+              </Card>
+              <Card><Lbl>🎥 COMO ENTRAR NO VÍDEO</Lbl><div style={{color:G.text,fontSize:13,lineHeight:1.7}}>{result.roteiro.entrada}</div></Card>
+              <Card>
+                <Lbl>📋 ROTEIRO PASSO A PASSO</Lbl>
+                {result.roteiro.desenvolvimento?.map((d,i)=>(
+                  <div key={i} style={{marginBottom:16}}>
+                    <div style={{display:"inline-block",background:G.gold,color:"#000",borderRadius:8,padding:"4px 12px",fontSize:12,fontWeight:800,marginBottom:10}}>{d.tempo||`Parte ${i+1}`}</div>
+                    <div style={{background:G.card2,borderRadius:10,padding:14}}>
+                      <div style={{marginBottom:10}}>
+                        <div style={{color:G.goldDim,fontSize:10,fontWeight:700,letterSpacing:1,marginBottom:6}}>FALA</div>
+                        <div style={{color:G.goldBright,fontSize:14,fontStyle:"italic",lineHeight:1.6}}>"{d.fala}"</div>
+                      </div>
+                      {d.acao&&<div>
+                        <div style={{color:G.goldDim,fontSize:10,fontWeight:700,letterSpacing:1,marginBottom:6}}>AÇÃO / MOSTRAR</div>
+                        <div style={{color:G.sub,fontSize:13,lineHeight:1.5}}>{d.acao}</div>
+                      </div>}
+                    </div>
+                  </div>
+                ))}
+              </Card>
+              <Card>
+                <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:10}}>
+                  <Lbl>🎯 CTA FINAL</Lbl><CopyBtn text={result.roteiro.cta_falado}/>
+                </div>
+                <div style={{background:`${G.goldDim}40`,borderRadius:12,padding:14,border:`1px solid ${G.gold}`}}>
+                  <div style={{color:G.goldBright,fontSize:15,fontWeight:700,lineHeight:1.5}}>"{result.roteiro.cta_falado}"</div>
+                </div>
+              </Card>
+              <Card>
+                <Lbl>💡 COMPORTAMENTO NA CÂMERA</Lbl>
+                {result.roteiro.comportamento?.map((c,i)=>(
+                  <div key={i} style={{display:"flex",gap:10,alignItems:"flex-start",marginBottom:10}}>
+                    <div style={{width:24,height:24,borderRadius:8,background:G.goldDim,color:G.goldBright,fontWeight:800,fontSize:12,display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}>{i+1}</div>
+                    <div style={{color:G.text,fontSize:13,lineHeight:1.5}}>{c}</div>
+                  </div>
+                ))}
+              </Card>
+            </div>
+          )}
+          {saved?<div style={{textAlign:"center",padding:16,color:G.green,fontWeight:700,fontSize:15}}>✅ Salvo na fila!</div>:<Btn onClick={salvar} v="green">💾 Salvar na Fila</Btn>}
+        </div>
+      )}
+      {result?.error&&<ErrBox/>}
+    </div>
+  );
+}
+
+// ── INSTAGRAM ──
+function Instagram(){
+  const[loading,setLoading]=useState(false);const[result,setResult]=useState(null);const[idx,setIdx]=useState(0);
+  const buscar=async()=>{
+    setLoading(true);setResult(null);setIdx(0);
+    try{
+      const txt=await callAI(`Você é especialista em crescimento orgânico no Instagram para médicos brasileiros no Revalida INEP.
+${DB}
+Conta: @lastcheckrevalida — treino AO VIVO em dupla, checklists INEP. Site: lastcheckrevalida.com
+TAREFA: Pesquise AGORA quais perfis do nicho medicina/Revalida/saúde estão com posts de maior engajamento esta semana. Analise cursos (Medcel, Estratégia, COPEN), mentores Revalida, professores medicina, candidatos influentes.
+Monte plano de comentários orgânicos para hoje.
+Responda SOMENTE JSON sem markdown:
+{"hora_ideal":"melhor horário com justificativa","meta_do_dia":"projeção realista de seguidores orgânicos","contas":[{"conta":"@nome_real","tipo":"curso/mentor/professor/candidato","seguidores_aprox":"número","por_que_comentar":"justificativa","tipo_post_para_comentar":"qual tipo","comentario_pronto":"comentário 2-3 frases com autoridade clínica — NÃO menciona o lastcheck — cria curiosidade genuína","quando_comentar":"quando"}],"sequencia_hoje":["ação 1 com horário","ação 2","ação 3","ação 4","ação 5"],"regras_de_ouro":["regra 1","regra 2","regra 3"]}`,true);
+      setResult(parseJ(txt));
+    }catch(e){setResult({error:true});}
+    setLoading(false);
+  };
+  return(
+    <div>
+      <div style={{background:`${G.goldDim}25`,borderRadius:14,padding:14,marginBottom:16,border:`1px solid ${G.goldDim}`}}>
+        <div style={{color:G.goldBright,fontSize:12,fontWeight:700,marginBottom:6}}>📱 COMO FUNCIONA</div>
+        <div style={{color:G.sub,fontSize:12,lineHeight:1.7}}>A IA pesquisa ao vivo quais contas estão em alta agora. Você recebe <strong style={{color:G.text}}>onde comentar</strong> e <strong style={{color:G.text}}>o que escrever</strong> para ganhar seguidores orgânicos reais hoje.</div>
+      </div>
+      <div style={{marginBottom:20}}><Btn onClick={buscar} disabled={loading}>{loading?<><Spin/> Pesquisando contas em alta agora...</>:"🔍 Buscar Contas em Alta Agora"}</Btn></div>
+      {result&&!result.error&&(
+        <div>
+          <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8,marginBottom:16}}>
+            <div style={{background:G.card,border:`1px solid ${G.gold}`,borderRadius:12,padding:14,textAlign:"center"}}>
+              <div style={{fontSize:24}}>🕐</div>
+              <div style={{color:G.goldBright,fontSize:11,fontWeight:700,margin:"6px 0 4px"}}>HORA IDEAL</div>
+              <div style={{color:G.text,fontSize:12,lineHeight:1.4}}>{result.hora_ideal}</div>
+            </div>
+            <div style={{background:G.card,border:`1px solid ${G.gold}`,borderRadius:12,padding:14,textAlign:"center"}}>
+              <div style={{fontSize:24}}>🎯</div>
+              <div style={{color:G.goldBright,fontSize:11,fontWeight:700,margin:"6px 0 4px"}}>META DE HOJE</div>
+              <div style={{color:G.text,fontSize:12,lineHeight:1.4}}>{result.meta_do_dia}</div>
+            </div>
+          </div>
+          <Card>
+            <Lbl>📋 SEQUÊNCIA DE AÇÕES</Lbl>
+            {result.sequencia_hoje?.map((a,i)=>(
+              <div key={i} style={{display:"flex",gap:10,alignItems:"flex-start",marginBottom:10}}>
+                <div style={{width:26,height:26,borderRadius:8,background:G.gold,color:"#000",fontWeight:800,fontSize:13,display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}>{i+1}</div>
+                <div style={{color:G.text,fontSize:13,lineHeight:1.5}}>{a}</div>
+              </div>
+            ))}
+          </Card>
+          <Lbl>📍 CONTAS PARA COMENTAR</Lbl>
+          <div style={{display:"flex",gap:6,marginBottom:12,overflowX:"auto",paddingBottom:4}}>
+            {result.contas?.map((c,i)=>(
+              <button key={i} onClick={()=>setIdx(i)} style={{flexShrink:0,padding:"6px 12px",borderRadius:20,background:idx===i?G.gold:G.card,color:idx===i?"#000":G.sub,border:`1px solid ${idx===i?G.gold:G.border}`,fontWeight:700,fontSize:11,cursor:"pointer",fontFamily:"inherit"}}>
+                {i+1}. {c.conta}
+              </button>
+            ))}
+          </div>
+          {result.contas?.[idx]&&(()=>{const c=result.contas[idx];return(
+            <Card glow>
+              <div style={{display:"flex",justifyContent:"space-between",marginBottom:12}}>
+                <div style={{color:G.goldBright,fontSize:18,fontWeight:800}}>{c.conta}</div><Badge>{c.tipo}</Badge>
+              </div>
+              <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8,marginBottom:14}}>
+                <div style={{background:G.card2,borderRadius:10,padding:10}}><div style={{color:G.sub,fontSize:10,marginBottom:4}}>SEGUIDORES</div><div style={{color:G.text,fontSize:13,fontWeight:700}}>{c.seguidores_aprox}</div></div>
+                <div style={{background:G.card2,borderRadius:10,padding:10}}><div style={{color:G.sub,fontSize:10,marginBottom:4}}>QUANDO</div><div style={{color:G.text,fontSize:11,lineHeight:1.3}}>{c.quando_comentar}</div></div>
+              </div>
+              <div style={{background:G.card2,borderRadius:10,padding:12,marginBottom:12}}>
+                <div style={{color:G.sub,fontSize:11,marginBottom:6}}>📌 POR QUE ESSA CONTA</div>
+                <div style={{color:G.text,fontSize:13,lineHeight:1.5}}>{c.por_que_comentar}</div>
+              </div>
+              <div style={{background:G.card2,borderRadius:10,padding:12,marginBottom:12}}>
+                <div style={{color:G.sub,fontSize:11,marginBottom:6}}>📱 TIPO DE POST PARA COMENTAR</div>
+                <div style={{color:G.text,fontSize:13}}>{c.tipo_post_para_comentar}</div>
+              </div>
+              <div style={{background:`${G.goldDim}40`,borderRadius:12,padding:14,marginBottom:12,border:`1px solid ${G.gold}`}}>
+                <div style={{color:G.goldBright,fontSize:12,fontWeight:700,marginBottom:8}}>💬 COMENTÁRIO — COPIE E COLE</div>
+                <div style={{color:G.text,fontSize:14,lineHeight:1.7}}>{c.comentario_pronto}</div>
+              </div>
+              <CopyBtn text={c.comentario_pronto}/>
+            </Card>
+          );})()}
+          <Card>
+            <Lbl>⚡ REGRAS DE OURO</Lbl>
+            {result.regras_de_ouro?.map((r,i)=>(
+              <div key={i} style={{display:"flex",gap:10,alignItems:"flex-start",marginBottom:10}}>
+                <span style={{color:G.gold,fontSize:18}}>⚡</span>
+                <div style={{color:G.text,fontSize:13,lineHeight:1.5}}>{r}</div>
+              </div>
+            ))}
+          </Card>
+        </div>
+      )}
+      {result?.error&&<ErrBox/>}
+    </div>
+  );
+}
+
+// ── SEGUIDORES ──
+function Seguidores(){
+  const[foco,setFoco]=useState("");const[loading,setLoading]=useState(false);const[result,setResult]=useState(null);const[sec,setSec]=useState("contas");
+  const gerar=async()=>{
+    setLoading(true);setResult(null);
+    try{
+      const txt=await callAI(`Você é especialista em crescimento orgânico no Instagram para médicos no Revalida INEP.
+${DB}
+Conta: @lastcheckrevalida | Site: lastcheckrevalida.com | ${foco?`Foco: ${foco}`:"Estratégia geral de hoje"}
+ETAPA 1: Pesquise agora no Instagram quais contas e grupos do nicho medicina/Revalida estão mais ativos esta semana.
+ETAPA 2: Monte estratégia completa com base no que encontrou + banco de dados acima.
+Responda SOMENTE JSON sem markdown:
+{"contas_alvo":[{"conta":"@conta_real","seguidores_aprox":"número","razao":"por que concentra nosso público","acao":"o que fazer nessa conta hoje"}],"comentarios":[{"contexto":"tipo de post onde usar","texto":"comentário 2-3 frases com autoridade clínica, sem mencionar o lastcheck"}],"dms":[{"perfil":"tipo de perfil","mensagem":"DM curta e genuína, sem pitch"}],"hashtags":["hashtags para monitorar"],"comunidades":[{"nome":"nome do grupo","plataforma":"WhatsApp/Telegram/Facebook","acao":"o que postar"}]}`,true);
+      setResult(parseJ(txt));
+    }catch(e){setResult({error:true});}
+    setLoading(false);
+  };
+  const secs=[{id:"contas",l:"Contas",i:"📍"},{id:"comentarios",l:"Comentários",i:"💬"},{id:"dms",l:"DMs",i:"📩"},{id:"comunidades",l:"Grupos",i:"👥"}];
+  return(
+    <div>
+      <div style={{background:`${G.goldDim}25`,borderRadius:14,padding:14,marginBottom:16,border:`1px solid ${G.goldDim}`}}>
+        <div style={{color:G.goldBright,fontSize:12,fontWeight:700,marginBottom:6}}>⚠️ COMO USAR</div>
+        <div style={{color:G.sub,fontSize:12,lineHeight:1.7}}>A IA pesquisa ao vivo + banco de dados do nicho. Execute manualmente — autenticidade evita bloqueio.</div>
+      </div>
+      <Card>
+        <Lbl>FOCO DA SESSÃO <span style={{color:G.sub,fontWeight:400}}>(opcional)</span></Lbl>
+        <input value={foco} onChange={e=>setFoco(e.target.value)} placeholder="Ex: médicos formados na Bolívia, candidatos 2ª fase..."
+          style={{width:"100%",background:G.card2,border:`1px solid ${G.border}`,borderRadius:12,color:G.text,padding:"12px 14px",fontSize:14,outline:"none",boxSizing:"border-box",fontFamily:"inherit"}}/>
+      </Card>
+      <div style={{marginBottom:20}}><Btn onClick={gerar} disabled={loading}>{loading?<><Spin/> Pesquisando e montando estratégia...</>:"🎯 Gerar Estratégia de Seguidores"}</Btn></div>
+      {result&&!result.error&&(
+        <div>
+          <div style={{display:"flex",gap:6,marginBottom:16,overflowX:"auto"}}>
+            {secs.map(s=><button key={s.id} onClick={()=>setSec(s.id)} style={{flexShrink:0,padding:"8px 14px",borderRadius:20,background:sec===s.id?G.gold:G.card,color:sec===s.id?"#000":G.sub,border:`1px solid ${sec===s.id?G.gold:G.border}`,fontWeight:700,fontSize:12,cursor:"pointer",fontFamily:"inherit"}}>{s.i} {s.l}</button>)}
+          </div>
+          {sec==="contas"&&<div>
+            <Lbl>📍 CONTAS PARA ENGAJAR</Lbl>
+            {result.contas_alvo?.map((c,i)=>(
+              <Card key={i}>
+                <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
+                  <div style={{color:G.goldBright,fontSize:16,fontWeight:800}}>{c.conta}</div>
+                  {c.seguidores_aprox&&<Badge>{c.seguidores_aprox}</Badge>}
+                </div>
+                <div style={{color:G.sub,fontSize:12,marginBottom:10,lineHeight:1.5}}>📌 {c.razao}</div>
+                <div style={{background:G.card2,borderRadius:10,padding:12,borderLeft:`3px solid ${G.gold}`}}><div style={{color:G.text,fontSize:13,lineHeight:1.5}}>✅ {c.acao}</div></div>
+              </Card>
+            ))}
+            {result.hashtags&&<Card><Lbl>🔍 HASHTAGS PARA MONITORAR</Lbl><div style={{display:"flex",flexWrap:"wrap",gap:6}}>{result.hashtags.map((h,i)=><span key={i} style={{background:G.card2,color:G.goldBright,fontSize:12,padding:"5px 12px",borderRadius:20,border:`1px solid ${G.goldDim}`}}>#{h}</span>)}</div></Card>}
+          </div>}
+          {sec==="comentarios"&&<div><Lbl>💬 COMENTÁRIOS PRONTOS</Lbl>{result.comentarios?.map((c,i)=><Card key={i}><div style={{color:G.sub,fontSize:11,fontStyle:"italic",marginBottom:10}}>Usar quando: {c.contexto}</div><div style={{background:G.card2,borderRadius:10,padding:14,borderLeft:`3px solid ${G.gold}`,marginBottom:10}}><div style={{color:G.text,fontSize:14,lineHeight:1.7}}>{c.texto}</div></div><CopyBtn text={c.texto}/></Card>)}</div>}
+          {sec==="dms"&&<div><Lbl>📩 MODELOS DE DM</Lbl>{result.dms?.map((d,i)=><Card key={i}><div style={{marginBottom:10}}><Badge>Para: {d.perfil}</Badge></div><div style={{background:G.card2,borderRadius:10,padding:14,borderLeft:`3px solid ${G.gold}`,marginBottom:10}}><div style={{color:G.text,fontSize:14,lineHeight:1.7}}>{d.mensagem}</div></div><CopyBtn text={d.mensagem}/></Card>)}<div style={{background:`${G.goldDim}25`,borderRadius:12,padding:14,border:`1px solid ${G.goldDim}`}}><div style={{color:G.goldBright,fontSize:12,fontWeight:700,marginBottom:6}}>💡 REGRA DE OURO</div><div style={{color:G.sub,fontSize:12,lineHeight:1.7}}>Personalize com algo real do perfil. Máximo 5 DMs por dia.</div></div></div>}
+          {sec==="comunidades"&&<div><Lbl>👥 GRUPOS E COMUNIDADES</Lbl>{result.comunidades?.map((c,i)=><Card key={i}><div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:10}}><div style={{color:G.text,fontWeight:700,fontSize:14}}>{c.nome}</div><Badge>{c.plataforma}</Badge></div><div style={{background:G.card2,borderRadius:10,padding:12,borderLeft:`3px solid ${G.gold}`}}><div style={{color:G.sub,fontSize:12,lineHeight:1.5}}>➡️ {c.acao}</div></div></Card>)}</div>}
+        </div>
+      )}
+      {result?.error&&<ErrBox/>}
+    </div>
+  );
+}
+
+// ── CALENDÁRIO ──
+function Calendario({posts,setPosts}){
+  const hoje=new Date().getDay();
+  const del=async(id)=>{const lista=posts.filter(p=>p.id!==id);setPosts(lista);try{await stor.set("lc-posts",JSON.stringify(lista));}catch{}};
+  return(
+    <div>
+      <div style={{color:G.sub,fontSize:13,marginBottom:16,lineHeight:1.6}}>Conteúdo criado e tarefas semanais. Toque em × para remover.</div>
+      {DIAS.map((dia,idx)=>{
+        const postsNoDia=posts.filter(p=>new Date(p.data).getDay()===idx),isHoje=idx===hoje;
+        return(
+          <div key={idx} style={{background:isHoje?`${G.goldDim}20`:G.card,border:`1px solid ${isHoje?G.gold:G.border}`,borderRadius:14,padding:16,marginBottom:10}}>
+            <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:postsNoDia.length>0?12:0}}>
+              <span style={{color:isHoje?G.goldBright:G.text,fontWeight:isHoje?800:500,fontSize:15}}>{isHoje?"📍 ":""}{dia}{isHoje&&<span style={{color:G.gold,fontSize:12}}> (hoje)</span>}</span>
+              {postsNoDia.length>0?<Badge>{postsNoDia.length} post{postsNoDia.length>1?"s":""}</Badge>:<span style={{color:G.sub,fontSize:11}}>sem conteúdo</span>}
+            </div>
+            {postsNoDia.map(p=>(
+              <div key={p.id} style={{background:G.card2,borderRadius:10,padding:12,marginBottom:8}}>
+                <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start"}}>
+                  <div style={{flex:1}}><div style={{marginBottom:6}}><Badge>{p.tipo}</Badge></div><div style={{color:G.text,fontSize:13,fontWeight:600,marginBottom:4}}>{p.tema}</div><div style={{color:G.sub,fontSize:11,lineHeight:1.4}}>{p.hook}</div></div>
+                  <button onClick={()=>del(p.id)} style={{background:"transparent",border:"none",color:G.sub,fontSize:20,cursor:"pointer",padding:"0 0 0 12px"}}>×</button>
+                </div>
+              </div>
+            ))}
+            {postsNoDia.length===0&&<div style={{color:G.sub,fontSize:12,marginTop:6}}>💡 {TAREFAS[idx][0].i} {TAREFAS[idx][0].t}</div>}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+// ── MAIN APP ──
+function MainApp(){
+  const[tab,setTab]=useState("painel");const[posts,setPosts]=useState([]);
+  useEffect(()=>{(async()=>{try{const r=await stor.get("lc-posts");if(r)setPosts(JSON.parse(r.value));}catch{}})();},[]);
+  const TABS=[{id:"painel",l:"Painel",i:"📊"},{id:"criar",l:"Criar",i:"✍️"},{id:"instagram",l:"Instagram",i:"📱"},{id:"seguidores",l:"Seguidores",i:"🎯"},{id:"calendario",l:"Calendário",i:"📅"}];
+  return(
+    <div style={{background:G.bg,minHeight:"100vh",fontFamily:"-apple-system,'Inter',sans-serif",color:G.text}}>
+      <div style={{background:"#0c0c0c",borderBottom:`1px solid ${G.border}`,position:"sticky",top:0,zIndex:100}}>
+        <div style={{padding:"14px 16px 0",maxWidth:640,margin:"0 auto"}}>
+          <div style={{display:"flex",alignItems:"center",gap:12,marginBottom:14}}>
+            <div style={{width:38,height:38,borderRadius:10,background:`linear-gradient(135deg,${G.gold},${G.goldBright})`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:20,fontWeight:900,color:"#000",flexShrink:0}}>✓</div>
+            <div>
+              <div style={{fontWeight:900,fontSize:14,color:G.goldBright,letterSpacing:1}}>LASTCHECK REVALIDA</div>
+              <div style={{fontSize:10,color:G.sub}}>Assistente de Crescimento Instagram</div>
+            </div>
+            <button onClick={()=>{if(window.confirm("Trocar a API key?")){localStorage.removeItem("lc-key");window.location.reload();}}} style={{marginLeft:"auto",background:"transparent",border:`1px solid ${G.border}`,color:G.sub,borderRadius:8,padding:"6px 10px",fontSize:11,cursor:"pointer",fontFamily:"inherit"}}>⚙️</button>
+          </div>
+          <div style={{display:"flex",overflowX:"auto"}}>
+            {TABS.map(t=><button key={t.id} onClick={()=>setTab(t.id)} style={{flexShrink:0,padding:"8px 10px 14px",background:"transparent",border:"none",borderBottom:`2px solid ${tab===t.id?G.gold:"transparent"}`,color:tab===t.id?G.goldBright:G.sub,cursor:"pointer",fontFamily:"inherit",fontWeight:tab===t.id?700:400,fontSize:10,minWidth:60,transition:"color 0.2s"}}><div style={{fontSize:18,marginBottom:3}}>{t.i}</div>{t.l}</button>)}
+          </div>
+        </div>
+      </div>
+      <div style={{padding:"20px 16px 40px",maxWidth:640,margin:"0 auto"}}>
+        {tab==="painel"&&<Painel posts={posts} seguidores={34}/>}
+        {tab==="criar"&&<Criar posts={posts} setPosts={setPosts}/>}
+        {tab==="instagram"&&<Instagram/>}
+        {tab==="seguidores"&&<Seguidores/>}
+        {tab==="calendario"&&<Calendario posts={posts} setPosts={setPosts}/>}
+      </div>
+    </div>
+  );
+}
+
+function App(){
+  const[ready,setReady]=useState(!!getKey());
+  if(!ready)return <ApiSetup onDone={()=>setReady(true)}/>;
+  return <MainApp/>;
+}
+ReactDOM.createRoot(document.getElementById("root")).render(<App/>);
+</script>
+</body>
+</html>
